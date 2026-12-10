@@ -73,6 +73,12 @@ static const uint8_t desc_config[] = {
 
 static const uint8_t str_lang[4] = { 4, 3, 0x09,0x04 };
 static uint8_t g_addr = 0, g_pending_addr = 0;
+/* A HOST HAS THE PORT OPEN: the DTR bit of the host's last SET_CONTROL_LINE_STATE (CDC PSTN 1.20 section 6.3.12:
+ * wValue D0 = DTR). A terminal or a program raises it when it opens the port and drops it when it closes; a bus
+ * reset clears it. Written only by the polled task (handle_setup and the reset), read by usb_cdc_host_listening. */
+#define CDC_SET_CONTROL_LINE_STATE  0x22u
+#define CDC_LINE_STATE_DTR          0x0001u
+static volatile uint8_t g_host_listening = 0;
 static uint8_t g_txpid = 0, g_rxpid = 0, g_ep0pid = 1;
 
 static void ascii_str(uint8_t *o, const char *s){ int n=0; while(s[n]) n++; o[0]=(uint8_t)(2+n*2); o[1]=3;
@@ -186,6 +192,8 @@ static void handle_setup(void){
             0x00,                     /* bParityType  = none        */
             0x08                      /* bDataBits    = 8           */
         };
+        if(!(s->bmRequestType & 0x80) && s->bRequest == CDC_SET_CONTROL_LINE_STATE)
+            g_host_listening = (uint8_t)((s->wValue & CDC_LINE_STATE_DTR) != 0u);
         if(s->bmRequestType & 0x80) ep0_send(line_coding, sizeof line_coding); else ep0_status_in();
     } else if(s->bmRequestType == 0x41 && s->bRequest == 0x01){    /* picotool RESET_BOOTSEL */
         ep0_status_in(); usb_cdc_reboot_bootsel();
@@ -300,7 +308,7 @@ void usb_cdc_init(void){
 /* Poll the controller. Call this often from your main loop (no interrupts are used). */
 void usb_cdc_task(void){
     uint32_t st = REG(USB_INTS);
-    if(st & 0x00001000u){ REG(SIE_STATUS) = 0x00080000u; g_addr=0; REG(ADDR_ENDP)=0; }  /* BUS_RESET (INTS bit12) */
+    if(st & 0x00001000u){ REG(SIE_STATUS) = 0x00080000u; g_addr=0; REG(ADDR_ENDP)=0; g_host_listening=0; }  /* BUS_RESET (INTS bit12) */
     if(st & 0x00010000u){ REG(SIE_STATUS) = 0x00020000u; handle_setup(); }               /* SETUP_REQ (INTS bit16) */
     uint32_t bs = REG(BUFF_STATUS);
     if(bs){
@@ -318,3 +326,6 @@ void usb_cdc_task(void){
     tx_pump();
     rx_pump();
 }
+
+/* 1 while a host has the port open (its DTR raised), 0 before that, after it closes, and after a bus reset */
+int usb_cdc_host_listening(void){ return g_host_listening; }

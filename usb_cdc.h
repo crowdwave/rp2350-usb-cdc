@@ -28,6 +28,10 @@ void usb_cdc_on_rx(char c);
  * automatically when a host tool (e.g. `picotool ... -f`) sends the reset request to our vendor interface. */
 void usb_cdc_reboot_bootsel(void);
 
+/* 1 while a host has the port open: the DTR bit of its last SET_CONTROL_LINE_STATE (CDC PSTN 1.20 6.3.12). Cleared
+ * by a bus reset. A host that never sends the request (rare: every common terminal and serial library does) reads 0. */
+int usb_cdc_host_listening(void);
+
 /* Bytes discarded because the TX ring was full — the host was not draining it. A transport that
  * discards silently turns a capacity problem into a protocol mystery, so the count is exposed and
  * is worth printing from a heartbeat. */
