@@ -298,7 +298,11 @@ void usb_cdc_init(void){
     ep_setup(1,1,3, EP2_IN_BUF - 0x100u);              /* EP1 IN interrupt (notify) — buffer unused */
     ep_setup(2,1,2, EP2_IN_BUF);                       /* EP2 IN  bulk (TX) */
     ep_setup(3,0,2, EP3_OUT_BUF);                      /* EP3 OUT bulk (RX) */
-    av(BUF_CTRL(3,0), 64u | BUF_AVAIL);                /* arm the first OUT */
+    /* The first OUT is armed as DATA0, so the next is DATA1 (USB 2.0 §8.6.1: a bulk pipe's packets alternate from
+     * DATA0). g_rxpid is the PID of the next re-arm. It used to start at 0, so the first re-arm expected DATA0 again and
+     * the second packet after every boot, a DATA1, was thrown away: 64 bytes lost once (measured 2026-12-26: the first
+     * megabyte received after each of five boots was one packet short, and never a later one). */
+    av(BUF_CTRL(3,0), 64u | BUF_AVAIL); g_rxpid = 1u;
     REG(MAIN_CTRL) = 1u;                               /* CONTROLLER_EN (this also clears PHY_ISO) */
     REG(SIE_CTRL)  = (1u<<29);                          /* EP0_INT_1BUF (do NOT set RPU_OPT) */
     REG(USB_INTE)  = 0x10u | 0x1000u | 0x10000u;        /* BUFF_STATUS | BUS_RESET | SETUP_REQ (INTS is masked by INTE) */
